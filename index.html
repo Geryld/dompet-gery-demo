@@ -123,6 +123,10 @@ nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tip{position:absolute;top:0;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.4;white-space:nowrap;z-index:3;box-shadow:0 8px 24px rgba(0,0,0,.2);pointer-events:none;animation:rise .2s ease-out}
 .tip[hidden]{display:none}
 .tip b{display:block;font-size:14px}
+/* sebelum sheet terbaca pertama kali: angka lama disembunyikan */
+.memuat .big,.memuat .num,.memuat .cat b{color:transparent!important;background:var(--soft);border-radius:8px;animation:pulse 1.2s ease-in-out infinite}
+.memuat #days,.memuat #months,.memuat #receipt,.memuat #pie3d,.memuat .bar{opacity:.25}
+@keyframes pulse{50%{opacity:.5}}
 @keyframes rise{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .pair .in{background:var(--teal)}.pair .out{background:var(--apri)}
 .key{display:flex;gap:14px;font-size:13px;color:var(--mute)}
@@ -937,6 +941,10 @@ function errText(err){ return ({approval_required:'izin belum diberikan', server
 function setSync(state, text){ $('syncdot').className = 'dot ' + state; $('synct').textContent = text; }
 async function get(range){ const r = await mcp.callTool(GS, 'get_values', {spreadsheetId:SID, range}, {cache:false}); return r?.payload?.values || []; }
 let loading = false;
+// simpanan data terakhir di perangkat ini, supaya saat dibuka ulang langsung tampil angka terakhir
+const CACHE = 'dompet-gery-data';
+function readCache(){ try{ return JSON.parse(localStorage.getItem(CACHE)); }catch(e){ return null; } }
+function writeCache(raw, t){ try{ localStorage.setItem(CACHE, JSON.stringify({raw, t})); }catch(e){} }
 async function load(){
  if(!mcp || loading) return; loading = true;
  setSync('wait', 'Membaca sheet…');
@@ -945,6 +953,22 @@ async function load(){
    get("'Pengeluaran Harian'!B6:F400"), get("'Pemasukan Bulanan'!B6:F400"), get("'Pengeluaran Bulanan'!B6:F400"),
    get('Investasi!B6:M11'), get('Investasi!B18:C25')]);
   const ci = await get("'Catatan Investasi'!B6:B400").catch(()=>[]);
+  const raw = {h, inc, ob, inv, spp, ci};
+  apply(raw);
+  S.ok = true;
+  document.body.classList.remove('memuat');
+  render();
+  const N = nowWIB();
+  writeCache(raw, N.day + ' ' + MONTHS[N.m-1] + ' ' + N.t);
+  setSync('ok', 'Tersambung ke sheet · ' + N.t);
+ }catch(err){
+  document.body.classList.remove('memuat');
+  setSync('err', err?.code==='approval_required' ? 'Izinkan akses sheet' : 'Sheet tidak terbaca · ' + errText(err));
+ }
+ loading = false;
+}
+// ubah isi sheet (dari sheet langsung atau dari simpanan) jadi data dashboard
+function apply({h, inc, ob, inv, spp, ci}){
   S.lastInv = ci.reduce((m,r)=>Math.max(m, num(r[0])), 0);
   const N = nowWIB();
   // pengeluaran harian: berhenti di baris TOTAL kalau ada di bawah data
@@ -978,13 +1002,6 @@ async function load(){
   // biaya pendidikan dan tabungan SPP
   const L = k => (spp.find(r=>new RegExp(k,'i').test(r[0]??''))||[])[1];
   if(L('SPP per semester')!=null) SPP = {need:num(L('SPP per semester')), saved:num(L('disisihkan$')), due:String(L('jatuh tempo')||'–'), perMonth:num(L('per bulan'))};
-  S.ok = true;
-  render();
-  setSync('ok', 'Tersambung ke sheet · ' + N.t);
- }catch(err){
-  setSync('err', err?.code==='approval_required' ? 'Izinkan akses sheet' : 'Sheet tidak terbaca · ' + errText(err));
- }
- loading = false;
 }
 $('sync').addEventListener('click', load);
 $('undo').addEventListener('click',()=>{ added = added.filter(x=>x!==lastAdded); keep(); render(); $('toast').classList.remove('on'); });
@@ -1066,7 +1083,12 @@ fitHP(); HP.addEventListener?.('change', fitHP);
 
 // ===== 9. MULAI =====
 function keep(){ window.claude?.hot?.snapshot?.(()=>({added})); }
-function start(d){ if(Array.isArray(d?.added)) added=d.added; YR = nowWIB().y; render(); sky(); setInterval(sky,60000); if(!calm) requestAnimationFrame(frame);
+function start(d){ if(Array.isArray(d?.added)) added=d.added; YR = nowWIB().y;
+ // saat dibuka ulang: pakai data terakhir yang tersimpan; kalau belum ada dan sheet akan dibaca, tampilkan "memuat" dulu
+ const c = readCache();
+ if(c?.raw){ try{ apply(c.raw); setSync('wait', 'Data ' + c.t + ' · memperbarui…'); }catch(e){} }
+ else if(window.claude?.use) document.body.classList.add('memuat');
+ render(); sky(); setInterval(sky,60000); if(!calm) requestAnimationFrame(frame);
  // sambungkan ke Google Sheets kalau halaman dibuka di Claude
  window.claude?.use?.('mcp').then(m=>{ mcp = m; if(m) load(); else setSync('err','Data 25 Desember · sheet tidak tersambung'); }).catch(()=>{});
 }
