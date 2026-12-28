@@ -123,9 +123,10 @@ nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tip{position:absolute;top:0;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.4;white-space:nowrap;z-index:3;box-shadow:0 8px 24px rgba(0,0,0,.2);pointer-events:none;animation:rise .2s ease-out}
 .tip[hidden]{display:none}
 .tip b{display:block;font-size:14px}
-/* sebelum sheet terbaca pertama kali: angka lama disembunyikan */
-.memuat .big,.memuat .num,.memuat .cat b{color:transparent!important;background:var(--soft);border-radius:8px;animation:pulse 1.2s ease-in-out infinite}
-.memuat #days,.memuat #months,.memuat #receipt,.memuat #pie3d,.memuat .bar{opacity:.25}
+/* sebelum sheet terbaca pertama kali (memuat), atau sheet gagal terbaca dan belum ada simpanan (kosong): angka bawaan disembunyikan */
+.memuat .big,.memuat .num,.memuat .cat b,.kosong .big,.kosong .num,.kosong .cat b{color:transparent!important;background:var(--soft);border-radius:8px}
+.memuat .big,.memuat .num,.memuat .cat b{animation:pulse 1.2s ease-in-out infinite}
+.memuat #days,.memuat #months,.memuat #receipt,.memuat #pie3d,.memuat .bar,.kosong #days,.kosong #months,.kosong #receipt,.kosong #pie3d,.kosong .bar{opacity:.25}
 @keyframes pulse{50%{opacity:.5}}
 @keyframes rise{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .pair .in{background:var(--teal)}.pair .out{background:var(--apri)}
@@ -945,6 +946,9 @@ let loading = false;
 const CACHE = 'dompet-gery-data';
 function readCache(){ try{ return JSON.parse(localStorage.getItem(CACHE)); }catch(e){ return null; } }
 function writeCache(raw, t){ try{ localStorage.setItem(CACHE, JSON.stringify({raw, t})); }catch(e){} }
+// sudah ada data asli di layar (dari sheet atau dari simpanan)? kalau belum, angka bawaan jangan sampai terlihat
+let HAS = false;
+function noData(){ document.body.classList.remove('memuat'); if(!HAS) document.body.classList.add('kosong'); }
 async function load(){
  if(!mcp || loading) return; loading = true;
  setSync('wait', 'Membaca sheet…');
@@ -955,14 +959,14 @@ async function load(){
   const ci = await get("'Catatan Investasi'!B6:B400").catch(()=>[]);
   const raw = {h, inc, ob, inv, spp, ci};
   apply(raw);
-  S.ok = true;
-  document.body.classList.remove('memuat');
+  S.ok = true; HAS = true;
+  document.body.classList.remove('memuat', 'kosong');
   render();
   const N = nowWIB();
   writeCache(raw, N.day + ' ' + MONTHS[N.m-1] + ' ' + N.t);
   setSync('ok', 'Tersambung ke sheet · ' + N.t);
  }catch(err){
-  document.body.classList.remove('memuat');
+  noData();
   setSync('err', err?.code==='approval_required' ? 'Izinkan akses sheet' : 'Sheet tidak terbaca · ' + errText(err));
  }
  loading = false;
@@ -1086,11 +1090,12 @@ function keep(){ window.claude?.hot?.snapshot?.(()=>({added})); }
 function start(d){ if(Array.isArray(d?.added)) added=d.added; YR = nowWIB().y;
  // saat dibuka ulang: pakai data terakhir yang tersimpan; kalau belum ada dan sheet akan dibaca, tampilkan "memuat" dulu
  const c = readCache();
- if(c?.raw){ try{ apply(c.raw); setSync('wait', 'Data ' + c.t + ' · memperbarui…'); }catch(e){} }
+ if(c?.raw){ try{ apply(c.raw); HAS = true; setSync('wait', 'Data ' + c.t + ' · memperbarui…'); }catch(e){} }
  else if(window.claude?.use) document.body.classList.add('memuat');
  render(); sky(); setInterval(sky,60000); if(!calm) requestAnimationFrame(frame);
  // sambungkan ke Google Sheets kalau halaman dibuka di Claude
- window.claude?.use?.('mcp').then(m=>{ mcp = m; if(m) load(); else setSync('err','Data 25 Desember · sheet tidak tersambung'); }).catch(()=>{});
+ const putus = ()=>{ noData(); setSync('err', (HAS ? 'Data ' + c.t : 'Belum ada data') + ' · sheet tidak tersambung'); };
+ window.claude?.use?.('mcp').then(m=>{ mcp = m; if(m) load(); else putus(); }).catch(putus);
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }
